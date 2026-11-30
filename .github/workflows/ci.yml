@@ -222,7 +222,8 @@ jobs:
         if: github.repository == 'cocoar-dev/Cocoar.Configuration'
         uses: NuGet/login@v1
         with:
-          user: cocoar
+          # The nuget.org user who created the trusted publishing policy, as in src/dotnet-releaser.toml.
+          user: bwi-cocoar
 
       - name: Publish NuGet
         env:
