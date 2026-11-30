@@ -149,9 +149,14 @@ public sealed class ConfigHubDimensionTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            DimensionHeader = request.Headers.TryGetValues(ConfigHubProvider.DimensionHeader, out var values)
-                ? string.Join(", ", values)
-                : null;
+            // The shared SSE stream goes through this handler too and carries no dimensions by design; recording it
+            // would overwrite the header of the snapshot request whenever the stream opens after it.
+            if (!request.Headers.Accept.Any(value => value.MediaType == "text/event-stream"))
+            {
+                DimensionHeader = request.Headers.TryGetValues(ConfigHubProvider.DimensionHeader, out var values)
+                    ? string.Join(", ", values)
+                    : null;
+            }
 
             var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
