@@ -1,0 +1,29 @@
+# dotnet-releaser builds, packs and publishes the NuGet packages on a tag vX.Y.Z (.github/workflows/ci.yml):
+# `dotnet-releaser publish`, without a GitHub token. The tests ran before on Linux, Windows and macOS, so it
+# runs none. It writes nothing to GitHub: the GitHub release is the very last step of the run, from
+# scripts/release/changelog.toml, once npm and the docs are out too. ci.yml checks the branch of the tag and
+# sets MinVerVersionOverride to the version of the tag.
+profile = "custom"
+
+[msbuild]
+project = "Cocoar.Configuration.slnx"
+
+[test]
+enable = false
+
+[coverage]
+enable = false
+
+[github]
+user = "cocoar-dev"
+repo = "Cocoar.Configuration"
+version_prefix = "v"
+publish = false
+
+[changelog]
+publish = false
+
+[nuget]
+# GitHub OIDC: the policy on nuget.org belongs to the account that owns the packages.
+trusted_publishing = true
+user = "cocoar"

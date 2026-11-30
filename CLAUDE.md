@@ -23,9 +23,16 @@ dotnet test ./src -c Release --filter "Type=Unit"
 # Run tests without rebuilding (faster iteration)
 dotnet test ./src -c Release --no-build --filter "Type!=Performance"
 
-# Pack NuGet packages
+# Pack NuGet packages (version from MinVer: X.Y.(Z+1)-ci.0.N between tags)
 dotnet pack ./src -c Release
+
+# Check a pull request title
+node scripts/check-conventional.mjs --title "fix(core): …"
 ```
+
+## Releases
+
+One workflow, `.github/workflows/ci.yml`; the tag `vX.Y.Z` is the version and starts the release (NuGet via dotnet-releaser, `@cocoar/secrets` on npm, docs, the GitHub release with generated notes last). Betas are run by hand. Pull request titles are Conventional Commits (AGENTS.md) because the notes are generated from them; `CHANGELOG.md` is frozen. Details: `RELEASING.md`; skills `.alta/skills/cocoar-pr` and `.alta/skills/cocoar-release`.
 
 ## Architecture Overview
 

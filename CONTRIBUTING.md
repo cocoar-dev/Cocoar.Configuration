@@ -3,8 +3,8 @@
 Thanks for your interest in contributing to Cocoar.Configuration!
 
 ## Getting started
-- Fork the repository and create a feature branch.
-- Ensure you have the .NET 8+ SDK installed.
+- Fork the repository and create a branch `<type>/<short-name>` from `develop` (e.g. `fix/indexed-binding`).
+- Ensure you have the .NET 10 SDK installed (the libraries target `net9.0` and `net10.0`).
 - Run the test suite locally before opening a PR.
 
 ## Coding guidelines
@@ -18,8 +18,10 @@ Thanks for your interest in contributing to Cocoar.Configuration!
 - For change-driven providers (file/HTTP), prefer deterministic waits (poll loops with upper bounds) to avoid flakiness.
 
 ## Commit/PR
+- The pull request title is a [Conventional Commit](AGENTS.md#conventional-commits), e.g. `fix(core): …` or `feat(confighub)!: …`. Pull requests are squash-merged, and the release notes are generated from their titles, so there is no changelog file to edit.
 - Reference related issues in the PR description.
 - Describe user-facing changes and migration notes if any.
+- How a merged change becomes a release: [RELEASING.md](RELEASING.md).
 
 ## License
 By contributing, you agree that your contributions will be licensed under the [Apache-2.0 License](LICENSE).

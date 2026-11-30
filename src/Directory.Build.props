@@ -31,7 +31,6 @@
     <RepositoryUrl>https://github.com/cocoar-dev/cocoar.configuration</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>Full release notes: https://github.com/cocoar-dev/cocoar.configuration/blob/develop/CHANGELOG.md</PackageReleaseNotes>
     <!-- Description and PackageTags must be defined in each project's .csproj -->
     <PackageIcon>package-icon.png</PackageIcon>
   </PropertyGroup>
@@ -54,14 +53,22 @@
   <ItemGroup Condition="'$(IsPackable)' == 'true'">
     <None Include="$(MSBuildThisFileDirectory)..\README.md" Pack="true" PackagePath="README.md" />
     <None Include="$(MSBuildThisFileDirectory)..\LICENSE" Pack="true" PackagePath="LICENSE" />
-    <None Include="$(MSBuildThisFileDirectory)..\CHANGELOG.md" Pack="true" PackagePath="CHANGELOG.md" />
     <None Include="$(MSBuildThisFileDirectory)package-icon.png" Pack="true" PackagePath="package-icon.png" />
     <None Include="$(MSBuildThisFileDirectory)..\social-preview-small.png" Pack="true" PackagePath="social-preview-small.png" />
   </ItemGroup>
 
-  <!-- ===== TOOLING PACKAGES (SourceLink) ===== -->
+  <!-- ===== VERSION ===== -->
+  <!-- The git tag vX.Y.Z is the version (RELEASING.md): MinVer reads it, nothing in the repository holds it.
+       CI builds between tags pass the version of scripts/release/version.mjs as MinVerVersionOverride. -->
+  <PropertyGroup>
+    <MinVerTagPrefix>v</MinVerTagPrefix>
+    <MinVerDefaultPreReleaseIdentifiers>ci.0</MinVerDefaultPreReleaseIdentifiers>
+  </PropertyGroup>
+
+  <!-- ===== TOOLING PACKAGES (SourceLink, MinVer) ===== -->
   <ItemGroup>
     <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="All" />
+    <PackageReference Include="MinVer" PrivateAssets="All" />
   </ItemGroup>
 
   <!-- ===== PERFORMANCE OPTIMIZATIONS ===== -->
