@@ -24,6 +24,7 @@ publish = false
 publish = false
 
 [nuget]
-# GitHub OIDC: the policy on nuget.org belongs to the account that owns the packages.
+# GitHub OIDC. The policy is owned by the organization cocoar (glob Cocoar.Configuration*), but the token exchange
+# names the nuget.org user who created it, never the organization; ci.yml's beta job uses the same user.
 trusted_publishing = true
-user = "cocoar"
+user = "bwi-cocoar"
