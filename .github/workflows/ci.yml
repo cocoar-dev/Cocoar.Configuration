@@ -13,6 +13,8 @@ name: ci
 # cocoar-dev/Cocoar.Configuration: anywhere else every publish is a dry run (scripts/release/lib.mjs).
 # Releases and betas are started with the release skill (.alta/skills/cocoar-release).
 #
+# No path filters: every pull request needs the checks the merge (skill cocoar-pr) and branch protection require.
+#
 # Rehearsal: with the repository variable SIMULATE_BUILD=true (set only in a sandbox), the builds, tests and the
 # docs build are skipped, so the whole flow costs a minute per run. The real repository never sets it.
 
@@ -20,10 +22,8 @@ on:
   push:
     branches: [develop, 'release/**', 'support/**']
     tags: ['v*.*.*']
-    paths-ignore: ['.alta/**', '*.md']
   pull_request:
     branches: [develop, 'release/**', 'support/**']
-    paths-ignore: ['.alta/**', '*.md']
   workflow_dispatch:
 
 concurrency:

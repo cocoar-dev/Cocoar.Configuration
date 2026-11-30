@@ -52,7 +52,7 @@ Schlägt ein Schritt fehl, läuft nichts danach: Ohne Pakete und Docs gibt es ke
 
 ### 1. Vorbereitung
 - [x] Branch `ci/tag-driven-releases` von `origin/develop`.
-- [x] Prüfen, welche Workflow-Pfade heute gefiltert werden (01/02: `src/**`; 07: `website/**`). Ein Docs-only-PR muss den Skill-Check trotzdem durchlaufen, deshalb kommt `paths-ignore` nur für `.alta/**` und `*.md` an der Wurzel, nicht für `website/**`.
+- [x] Prüfen, welche Workflow-Pfade heute gefiltert werden (01/02: `src/**`; 07: `website/**`). Ein Docs-only-PR muss den Skill-Check trotzdem durchlaufen, deshalb kommt `paths-ignore` nur für `.alta/**` und `*.md` an der Wurzel, nicht für `website/**`. *Abweichung:* gar kein Pfadfilter. Ein PR, der nur `.alta/` oder `*.md` ändert, bekäme sonst keinen Lauf, und weder `pr.mjs` noch die Pflicht-Checks könnten ihn mergen (wie in ui-vue).
 
 ### 2. Versionierung
 - [x] `MinVer` in `Directory.Packages.props` und als `PrivateAssets="all"` für alle packbaren Projekte (`Directory.Build.props`, Bedingung `IsPackable`). `MinVerTagPrefix=v`, `MinVerDefaultPreReleaseIdentifiers=ci.0`. *Abweichung:* MinVer gilt für alle Projekte, ohne Bedingung: `IsPackable` setzen die Projekte erst nach `Directory.Build.props`. Für Test- und Beispielprojekte ist das wirkungslos.
@@ -103,7 +103,7 @@ Schlägt ein Schritt fehl, läuft nichts danach: Ohne Pakete und Docs gibt es ke
 - [ ] Branch-Schutz auf `develop`: Pflicht-Checks auf die neuen Jobnamen umstellen.
 
 ### 11. PR und erstes Release
-- [ ] PR `ci: releases start from the tag (dotnet-releaser, generated notes)` gegen `develop`, CI grün.
+- [x] PR `ci: releases start from the tag (dotnet-releaser, generated notes)` gegen `develop`, CI grün: #65 (Linux 852, Windows 817 Tests bestanden; macOS ohne Docker überspringt Marten).
 - [ ] Nach dem Merge: Beta `6.2.0-beta.N` mit dem Skill (die erste Veröffentlichung von `@cocoar/secrets`, dist-tag `beta`).
 - [ ] Release `v6.2.0` mit dem Skill, die Zusammenfassung aus dem eingefrorenen `[Unreleased]` darüber.
 
