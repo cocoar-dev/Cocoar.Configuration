@@ -427,6 +427,8 @@ async function checkLinks(text) {
     // A page of a private repository (the sandbox) answers 404 without a session: ask the API instead.
     const m = status === 404 && /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/([^/]+)\/(.+)$/.exec(url);
     if (m && run('gh', ['api', `repos/${m[1]}/contents/${m[3]}?ref=${m[2]}`, '-q', '.path'], { check: false })) status = 200;
+    const c = status === 404 && /^https:\/\/github\.com\/([^/]+\/[^/]+)\/compare\/(.+)$/.exec(url);
+    if (c && run('gh', ['api', `repos/${c[1]}/compare/${c[2]}`, '-q', '.status'], { check: false })) status = 200;
     bad += status === 200 ? 0 : 1;
     console.log(`  ${status === 200 ? 'ok  ' : 'FAIL'} ${status} ${url}`);
   }

@@ -93,8 +93,8 @@ Schlägt ein Schritt fehl, läuft nichts danach: Ohne Pakete und Docs gibt es ke
 - [x] `.alta/skills/cocoar-release` übernehmen: `preflight`, `changes`, `beta`, `ci`, `tag`, `release-run`, `nuget`, `npm`, `docs`, `notes`, `links`. `nuget X.Y.Z` prüft alle 12 Pakete auf nuget.org. Den bekannten Fehler aus ui-vue (`r3fp`: `release-run` wertet laufende Jobs als FAIL) beim Übernehmen hier richtig lösen, nicht mitkopieren.
 
 ### 9. Probelauf in der Sandbox
-- [ ] Privater Klon `cocoar-dev/cocoar.configuration-release-sandbox` (oder unter dem Account des Maintainers), Variable `SIMULATE_BUILD=true`.
-- [ ] Durchspielen: PR → develop → Beta (Dry-Run) → Tag `v6.2.0` → GitHub-Release mit generierten Notes in der Sandbox. Erneut ausführen, um zu sehen, dass alles idempotent übersprungen wird. Einen fehlerhaften Tag löschen und neu taggen.
+- [x] Privater Klon `cocoar-dev/cocoar.configuration-release-sandbox` (oder unter dem Account des Maintainers), Variable `SIMULATE_BUILD=true`. Angelegt als `windischb/cocoar-configuration-release-sandbox`.
+- [x] Durchspielen: PR → develop → Beta (Dry-Run) → Tag `v6.2.0` → GitHub-Release mit generierten Notes in der Sandbox. Erneut ausführen, um zu sehen, dass alles idempotent übersprungen wird. Einen fehlerhaften Tag löschen und neu taggen. *Ergebnis:* Alles grün. Dabei fiel auf, dass `scripts/release/` von `[Rr]elease/` ignoriert wurde (behoben). `pr.mjs` lehnte den roten PR ab und mergte ihn nach der Korrektur. Ein zweiter Tag-Lauf aktualisierte nur das eine Release. `notes` setzte die Zusammenfassung; die Link-Prüfung fragt jetzt bei privaten Compare-Links die API. Statt einen Tag zu löschen, wurde `tag 6.2.1` auf einem Commit ohne Beta getestet: korrekt abgelehnt. Nicht getestet wurden der echte NuGet-Push und das echte npm-Publish, weil die Sandbox nichts veröffentlicht. Die Versionsvorgabe für dotnet-releaser ist lokal geprüft (12 Pakete als `6.2.0`).
 - [ ] Danach die Sandbox löschen bzw. archivieren (Entscheidung des Maintainers).
 
 ### 10. Einrichtung durch den Maintainer (außerhalb des Repos)
