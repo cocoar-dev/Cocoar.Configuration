@@ -392,3 +392,7 @@ build.log
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Release: dotnet-releaser output and the working files of a release (RELEASING.md)
+artifacts-dotnet-releaser/
+tmp/

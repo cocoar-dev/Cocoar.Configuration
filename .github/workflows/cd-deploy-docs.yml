@@ -1,10 +1,16 @@
 name: Deploy Docs
 
+# The way back when the docs job of a release run failed (RELEASING.md): ci.yml deploys the docs of every
+# release tag by itself. Run it with the tag as ref, e.g. ref v6.2.0 and version v6.2.
+
 on:
   workflow_dispatch:
     inputs:
+      ref:
+        description: 'Tag or branch to build the docs from (e.g. v6.2.0)'
+        required: true
       version:
-        description: 'Version (e.g. v5.0, v5.1)'
+        description: 'Docs version (e.g. v6.2)'
         required: true
 
 concurrency:
@@ -21,9 +27,11 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
 

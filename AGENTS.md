@@ -169,8 +169,8 @@ public bool TryValidate(Configuration config, out List<string> errors)
 ## 🧾 Documentation
 
 * **README.md** provides concise overview and links deeper docs if needed.
-* **CHANGELOG.md** lists meaningful changes since the last tag.
-* **/docs/** contains advanced usage, architecture, and ADRs.
+* **Release notes** are the GitHub releases, generated from the pull request titles ([RELEASING.md](RELEASING.md)); `CHANGELOG.md` is frozen history up to 6.1.1.
+* **website/** contains the user docs, advanced usage, and the ADRs.
 * All docs accurately reflect the current codebase.
 
 ---
@@ -244,14 +244,14 @@ A release is **ready** when the following are true. These criteria are explicit 
 - [ ] Summarize meaningful changes in behavior, API, performance
 - [ ] Identify and document breaking changes with impact assessment
 
-### B) Changelog & Versioning (SemVer)
+### B) Release Notes & Versioning (SemVer)
 
-- [ ] Update **CHANGELOG.md** with entries **derived from actual code changes** since the previous tag (avoid relying on commit messages alone)
-- [ ] Apply **Semantic Versioning** consistently:
+- [ ] Every pull request since the previous tag has a fitting Conventional Commit title: the notes are generated from them
+- [ ] For a feature release, write the summary above the generated notes **derived from actual code changes** since the previous tag (avoid relying on commit messages alone)
+- [ ] Apply **Semantic Versioning** consistently; the tag `vX.Y.Z` is the version, nothing in the repository holds it:
   * **MAJOR** – breaking changes
   * **MINOR** – new features, backwards compatible
   * **PATCH** – fixes and small safe improvements
-- [ ] Ensure the project/package version matches the intended release number
 
 ### C) Documentation in Sync
 
@@ -294,7 +294,7 @@ A release is **ready** when the following are true. These criteria are explicit 
 
 * Prefer clearer naming/structure over extra docs.
 
-* **When asked "Is this ready for release?"**: systematically verify all Release Readiness items **based on the diff to the last tag**, not on the latest commit or the current Unreleased notes.
+* **When asked "Is this ready for release?"**: systematically verify all Release Readiness items **based on the diff to the last tag**, not on the latest commit or the generated release notes.
 
 * When suggesting refactoring, explain benefits, trade-offs, and potential risks.
 
@@ -396,11 +396,25 @@ If uncertain about a decision, AI assistants should:
 
 ## 🌿 Version Control
 
-* Commit messages describe *why*, not just *what*.
-* Feature branches stay focused and short-lived.
-* No force-pushes to main.
-* Tags follow SemVer (`v1.2.3`).
+* `develop` is the main branch. Changes come as pull requests and are **squash-merged**: the pull request title becomes the one commit on `develop`, and the release notes are generated from the titles.
+* Feature branches are named `<type>/<short-name>` and stay focused and short-lived; one purpose per pull request.
+* No force-pushes to `develop`.
+* Releases and betas follow [RELEASING.md](RELEASING.md) (skill `cocoar-release`, maintainer only). Never create a `v*` tag, a GitHub release, a NuGet push or an npm publish by hand, and never write a version into a project file or `package.json`.
 * Breaking changes require major version and migration notes.
+
+### Conventional Commits
+
+```
+<type>(<scope>): <subject>        feat(confighub): share one SSE connection per delivery URL
+<type>(<scope>)!: <subject>       feat(core)!: FromFile resolves relative paths from the content root
+```
+
+* **Types** ([`scripts/commit-types.mjs`](scripts/commit-types.mjs)): `feat` a feature users of the packages see · `fix` a bug they notice · `perf` · `refactor` · `docs` (docs, examples, the Agent Skill) · `test` · `ci` (workflows, release scripts, skills of this repository) · `build` · `chore` (`chore(deps)` for dependencies) · `revert` · `style`.
+* **Pick the type for the user of the packages, not for the diff.** A change of the release tooling is `ci`, never `feat`; a test-only change is `test`. `feat` and `fix` make the headlines of the notes and decide whether a release is a minor or a patch.
+* **Scope**: the package without the `Cocoar.Configuration.` prefix (`core`, `di`, `aspnetcore`, `confighub`, `marten`, …), a feature across packages (`secrets`, `flags`, `tenancy`, …) or `docs`, `skill`, `release`, `deps`. Optional; several as `core,di`.
+* **Subject**: what users get, lower case after the colon, no period, under 120 characters.
+* **Breaking change**: `!` after the type, a `BREAKING CHANGE:` paragraph in the body saying what to do instead, and a migration note under `website/guide/migration/`.
+* Check a title with `node scripts/check-conventional.mjs --title "…"`. Pull requests are opened and merged with the skill `cocoar-pr` (`.alta/skills/cocoar-pr`).
 
 ---
 
@@ -409,7 +423,7 @@ If uncertain about a decision, AI assistants should:
 A change or release is complete when:
 
 * Code and docs align with these principles.
-* Changelog and version accurately describe reality.
+* Pull request titles and the release notes accurately describe reality.
 * No unused or redundant elements remain.
 * Intent is clear through naming, structure, or concise *why* comments.
 

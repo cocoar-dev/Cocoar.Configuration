@@ -1,0 +1,12 @@
+<Project>
+
+  <!-- The release notes of a version are its GitHub release (RELEASING.md). The version is known only once
+       MinVer has run, so the link is set after it rather than in Directory.Build.props. -->
+  <Target Name="SetPackageReleaseNotes" AfterTargets="MinVer" Condition="'$(IsPackable)' == 'true'">
+    <PropertyGroup>
+      <PackageReleaseNotes Condition="'$(MinVerPreRelease)' == ''">https://github.com/cocoar-dev/cocoar.configuration/releases/tag/v$(MinVerVersion)</PackageReleaseNotes>
+      <PackageReleaseNotes Condition="'$(MinVerPreRelease)' != ''">Prerelease $(MinVerVersion). Release notes: https://github.com/cocoar-dev/cocoar.configuration/releases</PackageReleaseNotes>
+    </PropertyGroup>
+  </Target>
+
+</Project>
