@@ -98,9 +98,9 @@ Schlägt ein Schritt fehl, läuft nichts danach: Ohne Pakete und Docs gibt es ke
 - [ ] Danach die Sandbox löschen bzw. archivieren (Entscheidung des Maintainers).
 
 ### 10. Einrichtung durch den Maintainer (außerhalb des Repos)
-- [ ] nuget.org: Trusted-Publishing-Policy für `cocoar-dev/cocoar.configuration`, Workflow `ci.yml`, für alle 12 Pakete (bzw. den Owner). Danach kann `NUGET_API_KEY` weg.
-- [ ] Prüfen, ob `NPM_TOKEN` Schreibrechte im Scope `@cocoar` hat (in ui-vue funktioniert das).
-- [ ] Branch-Schutz auf `develop`: Pflicht-Checks auf die neuen Jobnamen umstellen.
+- [x] nuget.org: Trusted-Publishing-Policy für `cocoar-dev/cocoar.configuration`, Workflow `ci.yml`, für alle 12 Pakete (bzw. den Owner). Danach kann `NUGET_API_KEY` weg. *Ergebnis:* Policy des Owners `cocoar`, Glob `Cocoar.Configuration*`, angelegt vom Benutzer `bwi-cocoar` (#67). Die Beta `6.2.0-beta.15` ging so auf NuGet.
+- [x] Prüfen, ob `NPM_TOKEN` Schreibrechte im Scope `@cocoar` hat (in ui-vue funktioniert das). *Ergebnis:* Der Token gilt nicht mehr (npm 404 bei der ersten Beta); ui-vue veröffentlicht seit #82 per npm Trusted Publishing. Umgestellt wie dort (`trust-npm.mjs`, npm 11.21.3, kein Token). Die erste Version von `@cocoar/secrets` (`6.2.0-beta.15`, CI-Tarball) veröffentlicht der Maintainer von Hand, dann verbindet `trust-npm.mjs` das Paket.
+- [x] Branch-Schutz auf `develop`: Pflicht-Checks auf die neuen Jobnamen umstellen. *Ergebnis:* Kein aktiver Schutz; im deaktivierten Ruleset `develop: integration` stehen die neuen Namen, `tags v*` erlaubt das Löschen eines Tags.
 
 ### 11. PR und erstes Release
 - [x] PR `ci: releases start from the tag (dotnet-releaser, generated notes)` gegen `develop`, CI grün: #65 (Linux 852, Windows 817 Tests bestanden; macOS ohne Docker überspringt Marten).

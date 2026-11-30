@@ -212,6 +212,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Use an npm with trusted publishing
+        run: npm install -g npm@11.21.3
+
       - uses: actions/download-artifact@v8
         with:
           name: packages-${{ needs.version.outputs.version }}
@@ -239,13 +242,11 @@ jobs:
             dotnet nuget push "$p" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
           done
 
+      # npm trusted publishing (OIDC, id-token above): no token; scripts/release/trust-npm.mjs connects the package.
       - name: Publish npm
         env:
           RELEASE_LIVE: 'true'
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" >> ~/.npmrc
-          node scripts/release/npm-publish.mjs --tag beta --dir artifacts/npm
+        run: node scripts/release/npm-publish.mjs --tag beta --dir artifacts/npm
 
   release:
     name: Publish NuGet (dotnet-releaser)
@@ -290,12 +291,19 @@ jobs:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      # npm trusted publishing (OIDC): no token; scripts/release/trust-npm.mjs connects the package.
+      id-token: write
     steps:
       - uses: actions/checkout@v6
 
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+
+      - name: Use an npm with trusted publishing
+        run: npm install -g npm@11.21.3
 
       - uses: actions/download-artifact@v8
         with:
@@ -305,10 +313,7 @@ jobs:
       - name: Publish
         env:
           RELEASE_LIVE: 'true'
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" >> ~/.npmrc
-          node scripts/release/npm-publish.mjs --tag latest --dir artifacts/npm
+        run: node scripts/release/npm-publish.mjs --tag latest --dir artifacts/npm
 
   docs:
     name: Deploy the docs

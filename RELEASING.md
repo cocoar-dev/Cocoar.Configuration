@@ -49,7 +49,11 @@ version gets `X.Y.(Z+1)-ci.0.N` from MinVer.
 - **npm**: `scripts/release/npm-pack.mjs` stamps the version and the commit (`gitHead`) into `@cocoar/secrets` and
   packs it; `npm-publish.mjs` publishes the tarball. A version that is already out from the same commit is skipped,
   from another commit it stops the run. `latest` moves only to a higher version (a patch of an older line gets
-  `release-X.Y`), and `beta` follows a release.
+  `release-X.Y`), and `beta` follows a release when npm allows `npm dist-tag` for the package (otherwise a warning).
+  npm accepts the tarball through **trusted publishing** (GitHub OIDC, npm 11.21.3, no token), with a provenance
+  statement. Each npm package needs the connection once: `node scripts/release/trust-npm.mjs`, logged in to npm as an
+  owner of `@cocoar` with 2FA. A new package cannot be connected before it exists on npm: publish its first version
+  by hand from the tarball a beta run packed (`npm publish <tgz> --tag beta`), then run the script.
 - Packages and docs leave only from `cocoar-dev/Cocoar.Configuration`; anywhere else every publish is a dry run.
   With the repository variable `SIMULATE_BUILD=true` (a sandbox only) the builds and tests are skipped, so the
   whole flow can be rehearsed in a minute per run.
