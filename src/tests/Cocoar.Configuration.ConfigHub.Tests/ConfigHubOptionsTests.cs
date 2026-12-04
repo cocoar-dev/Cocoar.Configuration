@@ -4,6 +4,37 @@ namespace Cocoar.Configuration.ConfigHub.Tests;
 
 public sealed class ConfigHubOptionsTests
 {
+    [Fact]
+    public void ClientIdentity_DefaultsToMachineNameAndEntryAssemblyVersion()
+    {
+        var options = new ConfigHubProviderOptions();
+
+        Assert.Equal(Environment.MachineName, options.Instance);
+        // The same default as schema registration, so ConfigHub sees one release in both places.
+        Assert.Equal(System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(), options.ClientVersion);
+    }
+
+    [Fact]
+    public void ClientIdentity_IsTrimmed_EmptyMeansNone_AndInvalidValuesAreRejected()
+    {
+        var options = new ConfigHubProviderOptions(instance: " web-01 ", clientVersion: "");
+        Assert.Equal("web-01", options.Instance);
+        Assert.Null(options.ClientVersion);
+
+        Assert.Equal("instance", Assert.Throws<ArgumentException>(() => new ConfigHubProviderOptions(instance: new string('x', 101))).ParamName);
+        Assert.Equal("clientVersion", Assert.Throws<ArgumentException>(() => new ConfigHubProviderOptions(clientVersion: "1.0\u0001x")).ParamName);
+        // HttpClient sends headers as ASCII only; a non-ASCII value would fail every request.
+        Assert.Equal("instance", Assert.Throws<ArgumentException>(() => new ConfigHubProviderOptions(instance: "München-01")).ParamName);
+    }
+
+    [Fact]
+    public void ClientIdentity_IsPartOfTheProviderKey()
+    {
+        Assert.NotEqual(
+            new ConfigHubProviderOptions(instance: "a").GenerateProviderKey(),
+            new ConfigHubProviderOptions(instance: "b").GenerateProviderKey());
+    }
+
     [Theory]
     [InlineData("config.example/api/config/orders")]
     [InlineData("ftp://config.example/api/config/orders")]
