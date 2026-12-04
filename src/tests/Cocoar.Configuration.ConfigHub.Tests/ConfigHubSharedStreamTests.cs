@@ -40,6 +40,36 @@ public sealed class ConfigHubSharedStreamTests
     }
 
     [Fact]
+    public async Task ClientIdentity_IsSentOnSnapshotsAndTheStream()
+    {
+        using var hub = new Hub();
+        using var manager = ConfigManager.Create(c => c.UseConfiguration(rule =>
+        [
+            rule.For<A>().FromConfigHub(new ConfigHubRuleOptions(Url, "token", handler: hub)
+                .WithClientIdentity(instance: "shop-web-01", clientVersion: "2026.12.1")),
+        ]));
+        await hub.WaitForStreamsAsync(1);
+
+        // ConfigHub lists instances per access and shows one as online while its stream is open.
+        var stream = Assert.Single(hub.StreamRequests);
+        Assert.Equal(("shop-web-01", "2026.12.1"), (stream.Instance, stream.ClientVersion));
+        Assert.All(hub.SnapshotRequests, r => Assert.Equal(("shop-web-01", "2026.12.1"), (r.Instance, r.ClientVersion)));
+    }
+
+    [Fact]
+    public async Task ClientIdentity_CanBeLeftOut()
+    {
+        using var hub = new Hub();
+        using var provider = new ConfigHubProvider(new ConfigHubProviderOptions(handler: hub, instance: "", clientVersion: ""));
+
+        await provider.FetchConfigurationBytesAsync(new ConfigHubProviderQueryOptions(Url, "token"), CancellationToken.None);
+
+        var snapshot = Assert.Single(hub.SnapshotRequests);
+        Assert.Null(snapshot.Instance);
+        Assert.Null(snapshot.ClientVersion);
+    }
+
+    [Fact]
     public async Task ThreeUrls_OpenThreeStreams()
     {
         using var hub = new Hub();
@@ -164,7 +194,7 @@ public sealed class ConfigHubSharedStreamTests
         public void OnCompleted() { }
     }
 
-    private sealed record Seen(string Url, string? Token, string? ClassKey, string? Dimensions);
+    private sealed record Seen(string Url, string? Token, string? ClassKey, string? Dimensions, string? Instance = null, string? ClientVersion = null);
 
     /// <summary>A ConfigHub stand-in: versioned snapshots with ETags, and SSE streams it can publish to or drop.</summary>
     private sealed class Hub : HttpMessageHandler
@@ -200,7 +230,9 @@ public sealed class ConfigHubSharedStreamTests
                 request.RequestUri!.ToString(),
                 request.Headers.Authorization?.Parameter,
                 request.Headers.TryGetValues("ConfigHub-Class", out var keys) ? Uri.UnescapeDataString(keys.Single()) : null,
-                request.Headers.TryGetValues(ConfigHubProvider.DimensionHeader, out var dimensions) ? dimensions.Single() : null);
+                request.Headers.TryGetValues(ConfigHubProvider.DimensionHeader, out var dimensions) ? dimensions.Single() : null,
+                request.Headers.TryGetValues(ConfigHubProvider.InstanceHeader, out var instance) ? instance.Single() : null,
+                request.Headers.TryGetValues(ConfigHubProvider.ClientVersionHeader, out var clientVersion) ? clientVersion.Single() : null);
 
             if (request.Headers.Accept.Any(value => value.MediaType == "text/event-stream"))
             {

@@ -176,6 +176,29 @@ The provider sends them with every snapshot request as
 the query identity: when a config-aware rule computes different values, the
 subscription is rebuilt. An empty value removes the dimension.
 
+### Client Identity
+
+Every snapshot and stream request also says which process is asking:
+
+| Header | Default | Shown in ConfigHub |
+|---|---|---|
+| `ConfigHub-Instance` | `Environment.MachineName` | One entry per instance of the access: last seen, reported dimensions, delivered ETag, online while its stream is open |
+| `ConfigHub-Client-Version` | The entry assembly's version (as schema registration reports it) | "runs on X, schema from Y" on the access's connection |
+
+Both are informative: they never change what is delivered. In containers, name the pod
+instead of the machine (a null argument keeps the default); an empty string stops sending a value:
+
+```csharp
+rule.For<AppSettings>().FromConfigHub(
+    new ConfigHubRuleOptions(deliveryUrl, deliveryToken)
+        .WithClientIdentity(instance: Environment.GetEnvironmentVariable("POD_NAME"), clientVersion: "2026.12.1"))
+```
+
+Both values belong to the provider's connection options (`ConfigHubProviderOptions.Instance`,
+`ClientVersion`): rules with different values do not share a provider. Values must be printable
+ASCII, at most 100 (instance) or 80 (version) characters; others are rejected. A default that
+does not fit (for example a non-ASCII machine name) is not sent.
+
 ### Warnings
 
 ConfigHub still delivers when a reported dimension is missing, unknown or not allowed for

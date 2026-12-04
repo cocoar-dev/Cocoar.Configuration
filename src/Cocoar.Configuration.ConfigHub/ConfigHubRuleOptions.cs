@@ -47,6 +47,12 @@ public sealed class ConfigHubRuleOptions
     [JsonIgnore]
     public Action<IReadOnlyList<string>>? OnWarnings { get; }
 
+    /// <summary>Name of this process for ConfigHub; null uses the machine name, empty sends none.</summary>
+    public string? Instance { get; }
+
+    /// <summary>Release of this process; null uses the entry assembly's version, empty sends none.</summary>
+    public string? ClientVersion { get; }
+
     /// <summary>
     /// Creates the combined options for a ConfigHub rule.
     /// </summary>
@@ -59,6 +65,8 @@ public sealed class ConfigHubRuleOptions
     /// <param name="warningMode">How warnings about the reported dimensions are treated.</param>
     /// <param name="onWarnings">Optional callback invoked when the returned warnings change.</param>
     /// <param name="alias">Root object key instead of the class name.</param>
+    /// <param name="instance">Name of this process sent as <c>ConfigHub-Instance</c>; see <see cref="ConfigHubProviderOptions"/>.</param>
+    /// <param name="clientVersion">Release sent as <c>ConfigHub-Client-Version</c>; see <see cref="ConfigHubProviderOptions"/>.</param>
     public ConfigHubRuleOptions(
         string url,
         string deliveryToken,
@@ -68,7 +76,9 @@ public sealed class ConfigHubRuleOptions
         IReadOnlyDictionary<string, string>? dimensions = null,
         ConfigHubWarningMode warningMode = ConfigHubWarningMode.Warn,
         Action<IReadOnlyList<string>>? onWarnings = null,
-        string? alias = null)
+        string? alias = null,
+        string? instance = null,
+        string? clientVersion = null)
     {
         Url = url;
         DeliveryToken = deliveryToken;
@@ -80,6 +90,8 @@ public sealed class ConfigHubRuleOptions
         OnWarnings = onWarnings;
         if (alias is not null) ArgumentException.ThrowIfNullOrWhiteSpace(alias);
         Alias = alias;
+        Instance = instance;
+        ClientVersion = clientVersion;
     }
 
     /// <summary>
@@ -101,14 +113,24 @@ public sealed class ConfigHubRuleOptions
     public ConfigHubRuleOptions WithWarnings(ConfigHubWarningMode mode, Action<IReadOnlyList<string>>? onWarnings = null)
         => Copy(Dimensions, mode, onWarnings ?? OnWarnings);
 
+    /// <summary>
+    /// Returns a copy that names this process and its release differently from the defaults (machine
+    /// name, entry assembly version); an empty string stops sending the value.
+    /// </summary>
+    public ConfigHubRuleOptions WithClientIdentity(string? instance = null, string? clientVersion = null)
+        => new(Url, DeliveryToken, FallbackPollInterval, SseReadIdleTimeout, Handler, Dimensions, WarningMode, OnWarnings, Alias,
+            instance ?? Instance, clientVersion ?? ClientVersion);
+
     private ConfigHubRuleOptions Copy(
         IReadOnlyDictionary<string, string> dimensions, ConfigHubWarningMode mode, Action<IReadOnlyList<string>>? onWarnings)
-        => new(Url, DeliveryToken, FallbackPollInterval, SseReadIdleTimeout, Handler, dimensions, mode, onWarnings, Alias);
+        => new(Url, DeliveryToken, FallbackPollInterval, SseReadIdleTimeout, Handler, dimensions, mode, onWarnings, Alias, Instance, ClientVersion);
 
     internal ConfigHubProviderOptions ToProviderOptions() => new(
         FallbackPollInterval,
         SseReadIdleTimeout,
-        Handler);
+        Handler,
+        Instance,
+        ClientVersion);
 
     internal ConfigHubProviderQueryOptions ToQueryOptions(Type type) => new(Url, DeliveryToken, Dimensions, WarningMode, OnWarnings, Alias ?? type.Name);
 }

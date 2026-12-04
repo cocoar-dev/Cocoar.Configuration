@@ -18,6 +18,12 @@ public sealed class ConfigHubProvider
     /// <summary>Response header carrying warnings about the reported dimensions.</summary>
     public const string WarningHeader = "ConfigHub-Warning";
 
+    /// <summary>Request header naming this process (<see cref="ConfigHubProviderOptions.Instance"/>).</summary>
+    public const string InstanceHeader = "ConfigHub-Instance";
+
+    /// <summary>Request header carrying this process's release (<see cref="ConfigHubProviderOptions.ClientVersion"/>).</summary>
+    public const string ClientVersionHeader = "ConfigHub-Client-Version";
+
     private static readonly TimeSpan InitialReconnectDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxReconnectDelay = TimeSpan.FromSeconds(30);
 
@@ -117,9 +123,10 @@ public sealed class ConfigHubProvider
         }
     }
 
-    private static HttpRequestMessage CreateRequest(ConfigHubProviderQueryOptions query, string accept)
+    private HttpRequestMessage CreateRequest(ConfigHubProviderQueryOptions query, string accept)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, query.Url);
+        AddClientIdentity(request);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", query.DeliveryToken);
         if (query.ClassKey is { } classKey)
@@ -130,6 +137,18 @@ public sealed class ConfigHubProvider
         }
 
         return request;
+    }
+
+    /// <summary>
+    /// Who is asking, on snapshot and stream requests alike: ConfigHub lists instances per access and
+    /// shows one as online while its stream is open. Informative only; it never changes what is delivered.
+    /// </summary>
+    private void AddClientIdentity(HttpRequestMessage request)
+    {
+        if (ProviderOptions.Instance is { } instance)
+            request.Headers.TryAddWithoutValidation(InstanceHeader, instance);
+        if (ProviderOptions.ClientVersion is { } version)
+            request.Headers.TryAddWithoutValidation(ClientVersionHeader, version);
     }
 
     /// <summary>
@@ -414,6 +433,7 @@ public sealed class ConfigHubProvider
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", deliveryToken);
+            provider.AddClientIdentity(request);
             using var response = await provider._client.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
