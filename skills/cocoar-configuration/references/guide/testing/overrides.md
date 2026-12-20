@@ -77,7 +77,7 @@ using var _ = CocoarTestConfiguration.ReplaceConfiguration(
 
 ## Disposal
 
-The `using` pattern ensures cleanup. When the scope disposes, `CocoarTestConfiguration.Clear()` is called and the test context is removed from the `AsyncLocal`:
+The `using` pattern ensures cleanup. Disposing the scope makes the context active again that was active before it — or none, if there was none — even on exception:
 
 ```csharp
 [Fact]
@@ -88,8 +88,29 @@ public async Task MyTest()
     // Test code — configuration is overridden here
     // ...
 
-} // Automatically cleared, even on exception
+} // No test context is active again here
 ```
+
+### Nested scopes
+
+Scopes nest. An inner override is used on its own — it is not merged with the outer one — and when it is disposed, the outer one is active again:
+
+```csharp
+using var outer = CocoarTestConfiguration.Apply(fixture.TestContext);
+
+using (CocoarTestConfiguration.ReplaceConfiguration(rule => [...]))
+{
+    // Only the inner override is active here
+}
+
+// fixture.TestContext is active again
+```
+
+This applies to every way of activating a context: `Apply`, `ReplaceConfiguration`, `AppendConfiguration` and `ReplaceSecretsSetup`. Chained calls on one builder (`.ReplaceConfiguration(...).ReplaceSecretsSetup(...)`) count as one activation: disposing the builder restores the context from before its first call. A `new TestOverrideBuilder()` never activates anything, so disposing it changes nothing.
+
+Dispose scopes in the reverse order of their activation, as `using` does. A scope that is no longer the active one does nothing when disposed: if an outer scope is disposed while an inner one is active, the inner one stays active, and disposing it then restores the outer context. Disposing a scope twice is harmless.
+
+`CocoarTestConfiguration.Clear()` is a hard reset: it removes every active context at once, and scopes disposed afterwards restore nothing.
 
 ## How It Works
 

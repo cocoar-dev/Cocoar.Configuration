@@ -199,4 +199,48 @@ public class ReplaceSecretsSetupTests
 
         Assert.False(CocoarTestConfiguration.IsActive);
     }
+
+    [Fact]
+    public void ChainedReplaceSecretsSetup_Dispose_RestoresOuterContext_NotIntermediateState()
+    {
+        var outer = TestConfigurationContext.Append(rule => [
+            rule.For<AppConfig>().FromStaticJson("""{"Name":"outer"}""")
+        ]);
+        using var outerScope = CocoarTestConfiguration.Apply(outer);
+
+        using (CocoarTestConfiguration
+            .ReplaceConfiguration(rule => [
+                rule.For<AppConfig>().FromStaticJson("""{"Name":"inner"}""")
+            ])
+            .ReplaceSecretsSetup(secrets => secrets.AllowPlaintext()))
+        {
+            Assert.Equal(TestConfigurationMode.Replace, CocoarTestConfiguration.Current!.ConfigurationMode);
+            Assert.NotNull(CocoarTestConfiguration.Current.GetSecretsSetupOverride());
+        }
+
+        // Neither the Replace-only context of the first call nor the combined one survives.
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public void ReplaceSecretsSetupFirst_ThenChained_Dispose_RestoresOuterContext()
+    {
+        var outer = TestConfigurationContext.Append(rule => [
+            rule.For<AppConfig>().FromStaticJson("""{"Name":"outer"}""")
+        ]);
+        using var outerScope = CocoarTestConfiguration.Apply(outer);
+
+        Func<SecretsBuilder, SetupDefinition> allowPlaintext = secrets => secrets.AllowPlaintext();
+        using (CocoarTestConfiguration
+            .ReplaceSecretsSetup(allowPlaintext)
+            .AppendConfiguration(rule => [
+                rule.For<AppConfig>().FromStaticJson("""{"Name":"inner"}""")
+            ]))
+        {
+            Assert.Equal(TestConfigurationMode.Append, CocoarTestConfiguration.Current!.ConfigurationMode);
+            Assert.Same(allowPlaintext, CocoarTestConfiguration.Current.GetSecretsSetupOverride());
+        }
+
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+    }
 }

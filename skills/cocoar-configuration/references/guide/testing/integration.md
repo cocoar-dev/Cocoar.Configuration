@@ -99,6 +99,8 @@ public async Task HandlesHighRetryCount()
 }
 ```
 
+The override replaces the fixture's context only while it is in scope; once it is disposed, the fixture's context is active again (see [Disposal](./overrides.md#disposal)).
+
 ## Secrets in Tests
 
 ```csharp
