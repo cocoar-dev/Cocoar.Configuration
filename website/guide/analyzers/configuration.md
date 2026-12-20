@@ -38,6 +38,8 @@ rules.For<AppConfig>().FromFile("appsettings.json"),
 rules.For<DbConfig>().FromFile(cm => cm.GetConfig<AppConfig>()!.DbConfigPath)
 ```
 
+The analyzer checks the rule list of `UseConfiguration`. Contributions of [`AddConfiguration`](/guide/configuration/rules#rules-from-several-features) are not checked: a contribution may depend on types of the base or of an earlier contribution, which its own rule list cannot show.
+
 ## COCFG003 — Required Rule Validation {#cocfg003}
 
 **Severity:** Warning

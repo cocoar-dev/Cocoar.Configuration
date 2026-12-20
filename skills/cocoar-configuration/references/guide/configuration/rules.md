@@ -124,6 +124,48 @@ ConfigManager.Create(c => c
 
 Rule ordering matters within the same type (for layering), but rules for different types are independent of each other.
 
+## Rules from Several Features
+
+When each feature owns its configuration, let it contribute its rules and setup with `AddConfiguration` instead of collecting everything in one `UseConfiguration`:
+
+```csharp
+// Host
+builder.Services.AddCocoarConfiguration(c => c
+    .AddConfiguration(MailConfiguration.Rules, MailConfiguration.Setup)
+    .AddConfiguration(ImportConfiguration.Rules));
+
+// Feature
+internal static class MailConfiguration
+{
+    public static ConfigRule[] Rules(RulesBuilder rules) =>
+    [
+        rules.For<MailOptions>().FromFile("appsettings.json").Select("Mail"),
+        rules.For<MailOptions>().FromEnvironment("MAIL_")
+    ];
+
+    public static SetupDefinition[] Setup(SetupBuilder setup) =>
+    [
+        setup.ConcreteType<MailOptions>().ExposeAs<IMailSettings>()
+    ];
+}
+```
+
+The setup is optional; a contribution without one adds rules only. `AddConfiguration` is part of `ConfigManagerBuilder`, so it works the same with `ConfigManager.Create()` and without DI.
+
+The contributions are evaluated once, when the manager is built, into one rule list and one setup — the same result as writing them all into a single `UseConfiguration`. Nothing is added later at runtime. The order of that list is:
+
+1. The rules of `UseConfiguration`, if any — the base
+2. The rules of each `AddConfiguration`, in call order
+3. Service-backed rules of [`UseServiceBackedConfiguration`](../di/service-backed.md)
+
+`UseConfiguration` and `AddConfiguration` can be mixed. A second `UseConfiguration` replaces the base (rules and setup) of the first, but never removes contributions, wherever they were called: `AddConfiguration(A)`, `UseConfiguration(B)`, `AddConfiguration(C)`, `UseConfiguration(D)` results in D, A, C.
+
+> **Warning: Call order decides precedence**
+>
+> Rules of different features for the same type layer like any other rules: the later contribution wins per property. The same holds for setup: when two contributions expose the same interface, the later one wins and a warning (event 3001) is logged. Contributions are not deduplicated, so keep each type owned by one feature, or order the `AddConfiguration` calls on purpose.
+
+[Test overrides](../testing/overrides.md) apply to the combined rules: `ReplaceConfiguration` replaces all of them, `AppendConfiguration` follows them. The setup of the base and the contributions stays in both cases, and a test setup is added after it.
+
 ## How Recompute Works
 
 When a source changes (file modified, HTTP poll returns new data, etc.):
