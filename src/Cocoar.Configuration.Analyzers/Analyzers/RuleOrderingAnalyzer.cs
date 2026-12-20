@@ -43,8 +43,11 @@ public class RuleOrderingAnalyzer : DiagnosticAnalyzer
         if (ma.Name.Identifier.Text is not "UseConfiguration")
             return;
 
+        // Only the arguments of this call, not the receiver chain: a preceding AddConfiguration contribution may
+        // depend on types of the base or of earlier contributions, which its own rule list cannot show (and
+        // contributions are usually method groups), so contributions are deliberately not checked.
         // Find collection expressions: rule => [...]
-        foreach (var lambda in invocation.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>())
+        foreach (var lambda in invocation.ArgumentList.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>())
         {
             if (lambda.ExpressionBody is CollectionExpressionSyntax collection)
             {

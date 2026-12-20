@@ -41,6 +41,49 @@ public class ServiceBackedActivationTests
     }
 
     [Fact]
+    public async Task HostStart_ActivatesLayer2AfterTheContributionsOfAddConfiguration()
+    {
+        var contributedFetches = 0;
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.AddCocoarConfiguration(c => c
+            .UseConfiguration(rules =>
+            [
+                rules.For<RemoteConfig>().FromStaticJson("""{ "Value": "base" }"""),
+            ])
+            .AddConfiguration(rules =>
+            [
+                rules.For<RemoteConfig>().FromStaticJson("""{ "Value": "contributed" }"""),
+                rules.For<ConfigB>().FromStatic(_ =>
+                {
+                    Interlocked.Increment(ref contributedFetches);
+                    return new ConfigB { Value = "feature" };
+                }),
+            ])
+            .UseServiceBackedConfiguration(rules =>
+            [
+                rules.For<RemoteConfig>().FromStore((_, _) => new SeededBackend("""{ "Value": "stored" }""")),
+            ])
+            .UseDebounce(25));
+
+        using var host = builder.Build();
+        var mgr = host.Services.GetRequiredService<ConfigManager>();
+
+        // Before the host starts, Layer 2 is dormant and the contribution wins over the base.
+        Assert.Equal("contributed", mgr.GetConfig<RemoteConfig>()!.Value);
+        Assert.Equal("feature", mgr.GetConfig<ConfigB>()!.Value);
+        var fetchesBeforeStart = Volatile.Read(ref contributedFetches);
+
+        await host.StartAsync();
+
+        await Wait.UntilAsync(() => mgr.GetConfig<RemoteConfig>()!.Value == "stored", "Layer-2 activation on host start");
+        Assert.Equal("feature", mgr.GetConfig<ConfigB>()!.Value);
+        // Activation recomputes from the Layer-2 boundary: the contributions are restored, not fetched again.
+        Assert.Equal(fetchesBeforeStart, Volatile.Read(ref contributedFetches));
+
+        await host.StopAsync();
+    }
+
+    [Fact]
     public async Task ManualActivation_IsIdempotent()
     {
         var services = new ServiceCollection();

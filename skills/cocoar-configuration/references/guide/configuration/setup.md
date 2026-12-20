@@ -57,6 +57,8 @@ The setup callback receives a `SetupBuilder` and returns an array of `SetupDefin
 | `setup.ConcreteType<T>()` | Configure how a concrete type is registered |
 | `setup.Interface<T>()` | Configure deserialization for interface-typed properties |
 
+When features contribute their own configuration with `AddConfiguration`, each passes its setup next to its rules, and the setups are combined in call order: see [Rules from Several Features](./rules.md#rules-from-several-features).
+
 ## ConcreteType — Interface Exposure
 
 Use `.ConcreteType<T>().ExposeAs<TInterface>()` when consumers should depend on an abstraction:

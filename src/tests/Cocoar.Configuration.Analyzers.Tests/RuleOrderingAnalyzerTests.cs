@@ -94,6 +94,148 @@ public class DerivedConfig
         Assert.Contains("AppSettings", ruleDiag.GetMessage());
     }
 
+    [Fact]
+    public async Task NoDiagnostic_WhenContributionDependsOnTypeOfLaterBase()
+    {
+        var source = @"
+using Cocoar.Configuration;
+using Cocoar.Configuration.DI;
+using Cocoar.Configuration.Fluent;
+using Cocoar.Configuration.Rules;
+using Microsoft.Extensions.DependencyInjection;
+
+class Program
+{
+    void Configure()
+    {
+        var builder = new ServiceCollection();
+        builder.AddCocoarConfiguration(c => c
+            .AddConfiguration(rule => [
+                rule.For<DerivedConfig>()
+                    .FromFile(""derived.json"")
+                    .When(accessor => accessor.GetConfig<AppSettings>().IsEnabled)
+            ])
+            .UseConfiguration(rule => [
+                rule.For<AppSettings>().FromFile(""app.json"")
+            ]));
+    }
+}
+
+public class AppSettings
+{
+    public bool IsEnabled { get; set; }
+}
+
+public class DerivedConfig
+{
+}
+
+public class OtherConfig
+{
+}
+";
+
+        var diagnostics = await GetDiagnosticsAsync(source, new RuleOrderingAnalyzer());
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public async Task Diagnostic_ReportedOnce_WhenUseConfigurationOfAChainWithContributionsViolatesOrder()
+    {
+        var source = @"
+using Cocoar.Configuration;
+using Cocoar.Configuration.DI;
+using Cocoar.Configuration.Fluent;
+using Cocoar.Configuration.Rules;
+using Microsoft.Extensions.DependencyInjection;
+
+class Program
+{
+    void Configure()
+    {
+        var builder = new ServiceCollection();
+        builder.AddCocoarConfiguration(c => c
+            .AddConfiguration(rule => [
+                rule.For<OtherConfig>()
+                    .FromFile(""other.json"")
+                    .When(accessor => accessor.GetConfig<AppSettings>().IsEnabled)
+            ])
+            .UseConfiguration(rule => [
+                rule.For<DerivedConfig>()
+                    .FromFile(""derived.json"")
+                    .When(accessor => accessor.GetConfig<AppSettings>().IsEnabled),
+                rule.For<AppSettings>().FromFile(""app.json"")
+            ])
+            .UseDebounce(50));
+    }
+}
+
+public class AppSettings
+{
+    public bool IsEnabled { get; set; }
+}
+
+public class DerivedConfig
+{
+}
+
+public class OtherConfig
+{
+}
+";
+
+        var diagnostics = await GetDiagnosticsAsync(source, new RuleOrderingAnalyzer());
+
+        var ruleDiag = Assert.Single(diagnostics);
+        Assert.Equal(DiagnosticDescriptors.RuleOrderingViolation.Id, ruleDiag.Id);
+        Assert.Contains("DerivedConfig", ruleDiag.GetMessage());
+        Assert.Contains("AppSettings", ruleDiag.GetMessage());
+    }
+
+    [Fact]
+    public async Task NoDiagnostic_WhenOnlyContributionDependsOnTypeOutsideItsList()
+    {
+        var source = @"
+using Cocoar.Configuration;
+using Cocoar.Configuration.DI;
+using Cocoar.Configuration.Fluent;
+using Cocoar.Configuration.Rules;
+using Microsoft.Extensions.DependencyInjection;
+
+class Program
+{
+    void Configure()
+    {
+        var builder = new ServiceCollection();
+        builder.AddCocoarConfiguration(c => c
+            .AddConfiguration(rule => [
+                rule.For<DerivedConfig>()
+                    .FromFile(""derived.json"")
+                    .When(accessor => accessor.GetConfig<AppSettings>().IsEnabled)
+            ]));
+    }
+}
+
+public class AppSettings
+{
+    public bool IsEnabled { get; set; }
+}
+
+public class DerivedConfig
+{
+}
+
+public class OtherConfig
+{
+}
+";
+
+        var diagnostics = await GetDiagnosticsAsync(source, new RuleOrderingAnalyzer());
+
+        Assert.Empty(diagnostics);
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> GetDiagnosticsAsync(string source, DiagnosticAnalyzer analyzer)
     {
     var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);

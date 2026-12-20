@@ -15,6 +15,10 @@ public sealed class ConfigManagerBuilder
     private IEnumerable<ConfigRule>? _prebuiltRules;
     private Func<SetupBuilder, SetupDefinition[]>? _setup;
 
+    // Kept apart from the base above so a later UseConfiguration replaces only the base: features add their
+    // contributions independently of where the host calls UseConfiguration.
+    private readonly List<ConfigurationContribution> _contributions = new();
+
     private ILogger? _logger;
     private int _debounceMilliseconds = 300;
     private Func<Type, IProviderConfiguration, ConfigurationProvider>? _providerFactory;
@@ -54,6 +58,8 @@ public sealed class ConfigManagerBuilder
 
     /// <summary>
     /// Configures the rules that define how configuration is loaded and mapped to types.
+    /// A later call replaces these base rules and setup; contributions from
+    /// <see cref="AddConfiguration"/> stay and follow the base.
     /// </summary>
     /// <param name="rules">A function that builds the configuration rules using the fluent API.</param>
     /// <param name="setup">An optional function to configure DI bindings and type exposure.</param>
@@ -83,6 +89,8 @@ public sealed class ConfigManagerBuilder
     /// <summary>
     /// Configures the rules using a pre-built collection of <see cref="ConfigRule"/> instances.
     /// Use this overload when rules are constructed programmatically rather than via the fluent builder.
+    /// A later call replaces these base rules and setup; contributions from
+    /// <see cref="AddConfiguration"/> stay and follow the base.
     /// </summary>
     /// <param name="rules">A pre-built collection of configuration rules.</param>
     /// <param name="setup">An optional function to configure DI bindings and type exposure.</param>
@@ -94,6 +102,46 @@ public sealed class ConfigManagerBuilder
         _prebuiltRules = rules;
         _rules = null;
         _setup = setup;
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a contribution of rules and setup, so that each feature can register its own configuration
+    /// instead of the host collecting everything in one <see cref="UseConfiguration(Func{RulesBuilder, ConfigRule[]}, Func{SetupBuilder, SetupDefinition[]}?)"/>.
+    /// The contributions are evaluated once when the manager is built: their rules follow the base rules of
+    /// <c>UseConfiguration</c> in call order, so a later contribution wins per property for the same type,
+    /// and their setup follows the base setup, so a later exposure of the same interface wins.
+    /// </summary>
+    /// <param name="rules">A function that builds the rules of this contribution using the fluent API.</param>
+    /// <param name="setup">An optional function to configure DI bindings and type exposure for this contribution.</param>
+    /// <returns>This builder for chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="rules"/> is <see langword="null"/>.</exception>
+    /// <example>
+    /// <code>
+    /// builder
+    ///     .AddConfiguration(MailConfiguration.Rules, MailConfiguration.Setup)
+    ///     .AddConfiguration(ImportConfiguration.Rules);
+    ///
+    /// internal static class MailConfiguration
+    /// {
+    ///     public static ConfigRule[] Rules(RulesBuilder rules) =>
+    ///     [
+    ///         rules.For&lt;MailOptions&gt;().FromFile("appsettings.json").Select("Mail")
+    ///     ];
+    ///
+    ///     public static SetupDefinition[] Setup(SetupBuilder setup) =>
+    ///     [
+    ///         setup.ConcreteType&lt;MailOptions&gt;().ExposeAs&lt;IMailSettings&gt;()
+    ///     ];
+    /// }
+    /// </code>
+    /// </example>
+    public ConfigManagerBuilder AddConfiguration(
+        Func<RulesBuilder, ConfigRule[]> rules,
+        Func<SetupBuilder, SetupDefinition[]>? setup = null)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        _contributions.Add(new ConfigurationContribution(rules, setup));
         return this;
     }
 
@@ -187,65 +235,73 @@ public sealed class ConfigManagerBuilder
 
     internal ConfigManager Build()
     {
-        ConfigRule[] configuredRules;
-
-        if (_prebuiltRules is not null)
-        {
-            configuredRules = _prebuiltRules.ToArray();
-        }
-        else
-        {
-            var rulesBuilder = new RulesBuilder();
-            configuredRules = (_rules ?? (_ => []))(rulesBuilder);
-        }
-
-        configuredRules = CombineWithServiceBackedRules(configuredRules);
-
-        _manager.Configure(
-            configuredRules,
-            _setup,
-            _logger,
-            _providerFactory,
-            _debounceMilliseconds,
-            _flagsHealthSource);
-
+        ConfigureManager();
         _manager.Initialize();
-
-        foreach (var action in _afterBuildActions)
-            action(_manager);
-
+        RunAfterBuildActions();
         return _manager;
     }
 
     internal async Task<ConfigManager> BuildAsync(CancellationToken cancellationToken = default)
     {
-        ConfigRule[] configuredRules;
+        ConfigureManager();
+        await _manager.InitializeAsync(cancellationToken).ConfigureAwait(false);
+        RunAfterBuildActions();
+        return _manager;
+    }
 
-        if (_prebuiltRules is not null)
-        {
-            configuredRules = _prebuiltRules.ToArray();
-        }
-        else
-        {
-            var rulesBuilder = new RulesBuilder();
-            configuredRules = (_rules ?? (_ => []))(rulesBuilder);
-        }
-
-        configuredRules = CombineWithServiceBackedRules(configuredRules);
+    private void ConfigureManager()
+    {
+        var configuredRules = CombineWithServiceBackedRules(BuildLayer1Rules());
 
         _manager.Configure(
             configuredRules,
-            _setup,
+            CombineSetup(),
             _logger,
             _providerFactory,
             _debounceMilliseconds,
             _flagsHealthSource);
+    }
 
-        await _manager.InitializeAsync(cancellationToken).ConfigureAwait(false);
+    private ConfigRule[] BuildLayer1Rules()
+    {
+        var rulesBuilder = new RulesBuilder();
+        var baseRules = _prebuiltRules?.ToArray() ?? (_rules ?? (_ => []))(rulesBuilder);
 
+        if (_contributions.Count == 0)
+        {
+            return baseRules;
+        }
+
+        return baseRules
+            .Concat(_contributions.SelectMany(contribution => contribution.Rules(rulesBuilder)))
+            .ToArray();
+    }
+
+    private Func<SetupBuilder, SetupDefinition[]>? CombineSetup()
+    {
+        if (_contributions.Count == 0)
+        {
+            return _setup;
+        }
+
+        var baseSetup = _setup;
+        var contributedSetups = _contributions
+            .Select(contribution => contribution.Setup)
+            .OfType<Func<SetupBuilder, SetupDefinition[]>>()
+            .ToArray();
+
+        return builder => (baseSetup?.Invoke(builder) ?? [])
+            .Concat(contributedSetups.SelectMany(setup => setup(builder)))
+            .ToArray();
+    }
+
+    private void RunAfterBuildActions()
+    {
         foreach (var action in _afterBuildActions)
             action(_manager);
-
-        return _manager;
     }
+
+    private sealed record ConfigurationContribution(
+        Func<RulesBuilder, ConfigRule[]> Rules,
+        Func<SetupBuilder, SetupDefinition[]>? Setup);
 }
