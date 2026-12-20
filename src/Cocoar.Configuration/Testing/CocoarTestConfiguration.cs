@@ -21,10 +21,15 @@ namespace Cocoar.Configuration.Testing;
 /// See <see cref="TestConfigurationContext.Replace"/> and <see cref="TestConfigurationContext.Append"/>
 /// for convenient factory methods.
 /// </para>
+/// <para>
+/// <b>Nesting:</b> Activations nest. Disposing the scope or builder of an activation makes the context
+/// active again that was active before it, so an inner override can be used briefly inside an outer one.
+/// Dispose in reverse order of activation; <see cref="Clear"/> discards every activation at once.
+/// </para>
 /// </remarks>
 public static class CocoarTestConfiguration
 {
-    private static readonly AsyncLocal<TestConfigurationContext?> s_testContext = new();
+    private static readonly AsyncLocal<Activation?> s_activation = new();
 
     /// <summary>
     /// Replaces all configured rules with test-specific rules.
@@ -83,7 +88,7 @@ public static class CocoarTestConfiguration
     /// Use this in test class constructors to bridge the AsyncLocal gap between fixtures and test methods.
     /// </summary>
     /// <param name="context">The test configuration context to apply.</param>
-    /// <returns>A scope that clears the test configuration when disposed.</returns>
+    /// <returns>A scope that, when disposed, makes the previously active context active again.</returns>
     /// <example>
     /// <code>
     /// public class MyTests : IClassFixture&lt;IntegrationTestFixture&gt;, IDisposable
@@ -100,33 +105,81 @@ public static class CocoarTestConfiguration
     public static TestConfigurationScope Apply(TestConfigurationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        s_testContext.Value = context;
-        return new TestConfigurationScope();
+        return new TestConfigurationScope(Activate(context, owner: null));
     }
 
     /// <summary>
     /// Clears the test configuration context, restoring normal configuration behavior.
+    /// This is a hard reset: every activation is discarded, and scopes or builders disposed
+    /// afterwards restore nothing.
     /// </summary>
     public static void Clear()
     {
-        s_testContext.Value = null;
+        s_activation.Value = null;
     }
 
     /// <summary>
     /// Gets the current test configuration context, if any.
     /// </summary>
-    public static TestConfigurationContext? Current => s_testContext.Value;
+    public static TestConfigurationContext? Current => s_activation.Value?.Context;
 
     /// <summary>
     /// Checks if test configuration is active in the current async context.
     /// </summary>
-    public static bool IsActive => s_testContext.Value != null;
+    public static bool IsActive => s_activation.Value != null;
 
     /// <summary>
-    /// Sets the active context. Called by <see cref="TestOverrideBuilder"/> after each mutation.
+    /// Makes <paramref name="context"/> active on top of the current activation. When the current
+    /// activation belongs to <paramref name="owner"/>, it is replaced instead, keeping its predecessor,
+    /// so a builder's chained calls stay one level deep.
     /// </summary>
-    internal static void SetContext(TestConfigurationContext context) =>
-        s_testContext.Value = context;
+    internal static Activation Activate(TestConfigurationContext context, object? owner)
+    {
+        var current = s_activation.Value;
+        var previous = IsOwnedBy(current, owner) ? current!.Previous : current;
+        var activation = new Activation(context, previous, owner);
+        s_activation.Value = activation;
+        return activation;
+    }
+
+    /// <summary>
+    /// Makes the predecessor of <paramref name="activation"/> active again, but only while
+    /// <paramref name="activation"/> is still the current one: a repeated, out-of-order or post-<see cref="Clear"/>
+    /// dispose must not undo activations made after it.
+    /// </summary>
+    internal static void Deactivate(Activation? activation)
+    {
+        if (activation is not null && ReferenceEquals(s_activation.Value, activation))
+            s_activation.Value = activation.Previous;
+    }
+
+    /// <summary>
+    /// Makes the predecessor of the current activation active again, but only while that activation
+    /// belongs to <paramref name="owner"/>; otherwise does nothing, for the same reasons as
+    /// <see cref="Deactivate"/>.
+    /// </summary>
+    internal static void DeactivateOwnedBy(object owner)
+    {
+        var current = s_activation.Value;
+        if (IsOwnedBy(current, owner))
+            s_activation.Value = current!.Previous;
+    }
+
+    private static bool IsOwnedBy(Activation? activation, object? owner) =>
+        owner is not null && activation is not null && ReferenceEquals(activation.Owner, owner);
+
+    /// <summary>
+    /// One activation of a context. Immutable, and a new instance per activation, so execution contexts
+    /// that inherited the same chain never share mutable state, and two activations of the same context
+    /// instance stay distinguishable. <see cref="Owner"/> is the auto-activating builder that made it,
+    /// or <c>null</c> for <see cref="Apply"/>.
+    /// </summary>
+    internal sealed class Activation(TestConfigurationContext context, Activation? previous, object? owner)
+    {
+        public TestConfigurationContext Context { get; } = context;
+        public Activation? Previous { get; } = previous;
+        public object? Owner { get; } = owner;
+    }
 }
 
 /// <summary>
@@ -255,10 +308,12 @@ public sealed class TestConfigurationContext
 /// <see cref="CocoarTestConfiguration.AppendConfiguration"/>, and
 /// <see cref="CocoarTestConfiguration.ReplaceSecretsSetup"/>.
 /// When constructed via those static methods (auto-activate mode) each chained call immediately
-/// activates the accumulated context in the current async scope.
+/// activates the accumulated context in the current async scope. While the builder's own activation is
+/// the current one there, the call replaces it rather than stacking on it.
 /// Use <c>new TestOverrideBuilder()</c> (no-arg) for the fixture pattern — context is only activated
 /// when you later call <see cref="CocoarTestConfiguration.Apply"/>.
-/// Disposing a builder created in auto-activate mode calls <see cref="CocoarTestConfiguration.Clear"/>.
+/// Disposing a builder created in auto-activate mode makes the context active again that was active
+/// before the builder's first activation.
 /// </summary>
 public sealed class TestOverrideBuilder : IDisposable
 {
@@ -287,7 +342,7 @@ public sealed class TestOverrideBuilder : IDisposable
         _rules = rules;
         _setup = setup ?? _setup;
         _configurationMode = TestConfigurationMode.Replace;
-        if (_autoActivate) CocoarTestConfiguration.SetContext(Build());
+        ActivateIfAuto();
         return this;
     }
 
@@ -302,7 +357,7 @@ public sealed class TestOverrideBuilder : IDisposable
         _rules = rules;
         _setup = setup ?? _setup;
         _configurationMode = TestConfigurationMode.Append;
-        if (_autoActivate) CocoarTestConfiguration.SetContext(Build());
+        ActivateIfAuto();
         return this;
     }
 
@@ -313,7 +368,7 @@ public sealed class TestOverrideBuilder : IDisposable
     {
         ArgumentNullException.ThrowIfNull(configure);
         _secretsSetupOverride = configure;
-        if (_autoActivate) CocoarTestConfiguration.SetContext(Build());
+        ActivateIfAuto();
         return this;
     }
 
@@ -324,7 +379,7 @@ public sealed class TestOverrideBuilder : IDisposable
     {
         ArgumentNullException.ThrowIfNull(configure);
         _secretsSetupOverride = configure;
-        if (_autoActivate) CocoarTestConfiguration.SetContext(Build());
+        ActivateIfAuto();
     }
 
     /// <summary>
@@ -334,24 +389,39 @@ public sealed class TestOverrideBuilder : IDisposable
         new(_rules, _setup, _configurationMode, _secretsSetupOverride);
 
     /// <summary>
-    /// Clears the active test configuration context. Only meaningful in auto-activate mode.
+    /// In auto-activate mode, makes the context active again that was active before this builder's first
+    /// activation, provided the current activation in this async context is the builder's. Otherwise, and
+    /// for a builder created with <c>new TestOverrideBuilder()</c>, which never activates, does nothing.
     /// </summary>
-    public void Dispose() => CocoarTestConfiguration.Clear();
+    public void Dispose() => CocoarTestConfiguration.DeactivateOwnedBy(this);
+
+    // The builder keeps no reference to its activation: the current activation belongs to the execution
+    // context, and a builder may be chained or disposed in another one (an awaited helper). Finding its
+    // activation by owner in the current context keeps each context's chain consistent.
+    private void ActivateIfAuto()
+    {
+        if (_autoActivate) CocoarTestConfiguration.Activate(Build(), owner: this);
+    }
 }
 
 /// <summary>
-/// A disposable scope that clears test configuration when disposed.
+/// A disposable scope that, when disposed, makes the context active again that was active before
+/// the scope's <see cref="CocoarTestConfiguration.Apply"/>.
 /// Use with <c>using</c> statements for exception-safe cleanup.
 /// </summary>
 /// <example>
 /// <code>
 /// using var _ = CocoarTestConfiguration.Apply(context);
 /// // Test runs here
-/// // Configuration automatically cleared when scope is disposed
+/// // The previous context (or none) is active again when the scope is disposed
 /// </code>
 /// </example>
 public readonly struct TestConfigurationScope : IDisposable
 {
+    private readonly CocoarTestConfiguration.Activation? _activation;
+
+    internal TestConfigurationScope(CocoarTestConfiguration.Activation activation) => _activation = activation;
+
     /// <summary>
     /// Gets whether test configuration is currently active.
     /// </summary>
@@ -360,7 +430,8 @@ public readonly struct TestConfigurationScope : IDisposable
 #pragma warning restore CA1822
 
     /// <summary>
-    /// Clears the test configuration context.
+    /// Makes the previously active context active again, provided this scope's activation is still the
+    /// current one; otherwise does nothing. A <c>default</c> scope does nothing.
     /// </summary>
-    public void Dispose() => CocoarTestConfiguration.Clear();
+    public void Dispose() => CocoarTestConfiguration.Deactivate(_activation);
 }

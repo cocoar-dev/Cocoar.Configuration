@@ -369,7 +369,7 @@ public class ApplyMethodTests
     }
 
     [Fact]
-    public void Apply_CanBeCalledMultipleTimes_EachScopeClears()
+    public void Apply_SequentialScopes_EachRestoresNoContext()
     {
         // Arrange
         var context1 = TestConfigurationContext.Replace(rule => [
@@ -392,6 +392,395 @@ public class ApplyMethodTests
         }
         Assert.False(CocoarTestConfiguration.IsActive);
     }
+
+    private sealed class TestConfig
+    {
+        public string Value { get; set; } = "";
+    }
+}
+
+public class NestedScopeTests
+{
+    public NestedScopeTests()
+    {
+        CocoarTestConfiguration.Clear();
+    }
+
+    [Fact]
+    public void NestedApply_DisposingInnerScope_RestoresOuterContext()
+    {
+        var outer = Context("outer");
+        var inner = Context("inner");
+
+        using var outerScope = CocoarTestConfiguration.Apply(outer);
+        using (CocoarTestConfiguration.Apply(inner))
+        {
+            Assert.Same(inner, CocoarTestConfiguration.Current);
+        }
+
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public void InactiveBuilder_Dispose_LeavesActiveContextUntouched()
+    {
+        var outer = Context("outer");
+        using var outerScope = CocoarTestConfiguration.Apply(outer);
+
+        using (var builder = new TestOverrideBuilder())
+        {
+            builder.ReplaceConfiguration(rule => [
+                rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = "fixture" })
+            ]);
+            _ = builder.Build();
+        }
+
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public async Task ThreeLevels_UnwindInReverseOrder_AcrossAwaits()
+    {
+        var a = Context("a");
+        var b = Context("b");
+        var c = Context("c");
+
+        using (CocoarTestConfiguration.Apply(a))
+        {
+            await Task.Yield();
+            using (CocoarTestConfiguration.Apply(b))
+            {
+                await Task.Yield();
+                using (CocoarTestConfiguration.Apply(c))
+                {
+                    await Task.Yield();
+                    Assert.Same(c, CocoarTestConfiguration.Current);
+                }
+                Assert.Same(b, CocoarTestConfiguration.Current);
+                await Task.Yield();
+                Assert.Same(b, CocoarTestConfiguration.Current);
+            }
+            Assert.Same(a, CocoarTestConfiguration.Current);
+        }
+
+        Assert.Null(CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public void ThreeLevels_UnwindInReverseOrder_WhenExceptionIsThrown()
+    {
+        var a = Context("a");
+        var b = Context("b");
+        var c = Context("c");
+
+        using (CocoarTestConfiguration.Apply(a))
+        {
+            try
+            {
+                using (CocoarTestConfiguration.Apply(b))
+                {
+                    try
+                    {
+                        using (CocoarTestConfiguration.Apply(c))
+                        {
+                            throw new InvalidOperationException("inner");
+                        }
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        Assert.Same(b, CocoarTestConfiguration.Current);
+                        throw;
+                    }
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                Assert.Same(a, CocoarTestConfiguration.Current);
+            }
+        }
+
+        Assert.Null(CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public void MixedEntryPoints_UnwindInReverseOrder()
+    {
+        var applied = Context("applied");
+
+        using (CocoarTestConfiguration.Apply(applied))
+        {
+            using (CocoarTestConfiguration.ReplaceConfiguration(rule => [
+                rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = "replaced" })
+            ]))
+            {
+                var replaced = CocoarTestConfiguration.Current;
+                Assert.Equal(TestConfigurationMode.Replace, replaced!.ConfigurationMode);
+
+                using (CocoarTestConfiguration.AppendConfiguration(rule => [
+                    rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = "appended" })
+                ]))
+                {
+                    Assert.Equal(TestConfigurationMode.Append, CocoarTestConfiguration.Current!.ConfigurationMode);
+                }
+
+                Assert.Same(replaced, CocoarTestConfiguration.Current);
+            }
+
+            Assert.Same(applied, CocoarTestConfiguration.Current);
+        }
+
+        Assert.False(CocoarTestConfiguration.IsActive);
+    }
+
+    [Fact]
+    public void ChainedBuilder_Dispose_RestoresStateBeforeItsFirstActivation()
+    {
+        var outer = Context("outer");
+        Func<SetupBuilder, SetupDefinition[]> setup = _ => [];
+        using var outerScope = CocoarTestConfiguration.Apply(outer);
+
+        var builder = CocoarTestConfiguration
+            .ReplaceConfiguration(rule => [
+                rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = "replaced" })
+            ])
+            .AppendConfiguration(rule => [
+                rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = "appended" })
+            ], setup);
+
+        Assert.Equal(TestConfigurationMode.Append, CocoarTestConfiguration.Current!.ConfigurationMode);
+        Assert.Same(setup, CocoarTestConfiguration.Current.Setup);
+
+        builder.Dispose();
+
+        // Not the builder's intermediate Replace context: chained calls replace, they do not stack.
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public async Task BuilderChainedInAwaitedHelper_DisposeInCaller_RestoresOuterContext()
+    {
+        var outer = Context("outer");
+        using var outerScope = CocoarTestConfiguration.Apply(outer);
+
+        var builder = CocoarTestConfiguration.ReplaceConfiguration(rule => [
+            rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = "replaced" })
+        ]);
+        var callerActivation = CocoarTestConfiguration.Current;
+
+        var helperSaw = await ChainAppendAsync(builder);
+
+        // The helper's activation did not flow back: the caller still sees the builder's first one.
+        Assert.Equal(TestConfigurationMode.Append, helperSaw!.ConfigurationMode);
+        Assert.Same(callerActivation, CocoarTestConfiguration.Current);
+
+        builder.Dispose();
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+
+        outerScope.Dispose();
+        Assert.Null(CocoarTestConfiguration.Current);
+
+        static async Task<TestConfigurationContext?> ChainAppendAsync(TestOverrideBuilder builder)
+        {
+            await Task.Yield();
+            builder.AppendConfiguration(rule => [
+                rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = "appended" })
+            ]);
+            return CocoarTestConfiguration.Current;
+        }
+    }
+
+    [Fact]
+    public async Task BuilderDisposedInAwaitedHelper_LeavesCaller_CallerDisposeStillRestores()
+    {
+        var outer = Context("outer");
+        using var outerScope = CocoarTestConfiguration.Apply(outer);
+
+        var builder = CocoarTestConfiguration.ReplaceConfiguration(rule => [
+            rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = "replaced" })
+        ]);
+        var callerActivation = CocoarTestConfiguration.Current;
+
+        var helperSawAfterDispose = await ChainAndDisposeAsync(builder);
+
+        Assert.Same(outer, helperSawAfterDispose);
+        Assert.Same(callerActivation, CocoarTestConfiguration.Current);
+
+        builder.Dispose();
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+
+        static async Task<TestConfigurationContext?> ChainAndDisposeAsync(TestOverrideBuilder builder)
+        {
+            await Task.Yield();
+            builder.AppendConfiguration(rule => [
+                rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = "appended" })
+            ]);
+            builder.Dispose();
+            return CocoarTestConfiguration.Current;
+        }
+    }
+
+    [Fact]
+    public async Task OverlappingTasks_EachRestoreInheritedContext_ParentKeepsItsOwn()
+    {
+        var a = Context("a");
+        var b = Context("b");
+        var c = Context("c");
+        var timeout = TimeSpan.FromSeconds(10);
+
+        using var outerScope = CocoarTestConfiguration.Apply(a);
+
+        // Barrier phases: both tasks have activated; both have read inside their scopes; both have
+        // disposed. Each task therefore reads its own context while the other's activation is live,
+        // and neither disposes before both have read, so a shared mutable stack could not pass.
+        using var phase = new Barrier(2);
+
+        (TestConfigurationContext? Inherited, TestConfigurationContext? Inside, TestConfigurationContext? After) Run(
+            TestConfigurationContext own)
+        {
+            var inherited = CocoarTestConfiguration.Current;
+            TestConfigurationContext? inside;
+            using (CocoarTestConfiguration.Apply(own))
+            {
+                Assert.True(phase.SignalAndWait(timeout));
+                inside = CocoarTestConfiguration.Current;
+                Assert.True(phase.SignalAndWait(timeout));
+            }
+            Assert.True(phase.SignalAndWait(timeout));
+            return (inherited, inside, CocoarTestConfiguration.Current);
+        }
+
+        var taskB = Task.Factory.StartNew(() => Run(b), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        var taskC = Task.Factory.StartNew(() => Run(c), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        var results = await Task.WhenAll(taskB, taskC).WaitAsync(timeout);
+
+        Assert.Same(a, results[0].Inherited);
+        Assert.Same(b, results[0].Inside);
+        Assert.Same(a, results[0].After);
+        Assert.Same(a, results[1].Inherited);
+        Assert.Same(c, results[1].Inside);
+        Assert.Same(a, results[1].After);
+        Assert.Same(a, CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public void ManagersBuiltAroundInnerScope_ReadOuterInnerOuter()
+    {
+        using var outerScope = CocoarTestConfiguration.Apply(Context("A"));
+        var first = CreateManager();
+
+        ConfigManager second;
+        using (CocoarTestConfiguration.Apply(Context("B")))
+        {
+            second = CreateManager();
+            Assert.Equal("A", first.GetConfig<TestConfig>()!.Value);
+        }
+
+        var third = CreateManager();
+
+        Assert.Equal("A", first.GetConfig<TestConfig>()!.Value);
+        Assert.Equal("B", second.GetConfig<TestConfig>()!.Value);
+        Assert.Equal("A", third.GetConfig<TestConfig>()!.Value);
+
+        static ConfigManager CreateManager() => ConfigManager.Create(c => c.UseConfiguration(rule => [
+            rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = "original" })
+        ]));
+    }
+
+    [Fact]
+    public void Clear_InsideInnerScope_IsHardReset_NoScopeRestoresAfterwards()
+    {
+        var outerScope = CocoarTestConfiguration.Apply(Context("outer"));
+        var innerScope = CocoarTestConfiguration.Apply(Context("inner"));
+
+        CocoarTestConfiguration.Clear();
+        innerScope.Dispose();
+        Assert.Null(CocoarTestConfiguration.Current);
+
+        var later = Context("later");
+        using var laterScope = CocoarTestConfiguration.Apply(later);
+        outerScope.Dispose();
+        Assert.Same(later, CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public void DisposingScopeTwice_DoesNotUndoLaterActivation()
+    {
+        var outer = Context("outer");
+        using var outerScope = CocoarTestConfiguration.Apply(outer);
+
+        var innerScope = CocoarTestConfiguration.Apply(Context("inner"));
+        innerScope.Dispose();
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+
+        var later = Context("later");
+        using var laterScope = CocoarTestConfiguration.Apply(later);
+        innerScope.Dispose();
+        Assert.Same(later, CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public void DisposingBuilderTwice_DoesNotUndoLaterActivation()
+    {
+        var outer = Context("outer");
+        using var outerScope = CocoarTestConfiguration.Apply(outer);
+
+        var builder = CocoarTestConfiguration.AppendConfiguration(rule => [
+            rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = "inner" })
+        ]);
+        builder.Dispose();
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+
+        var later = Context("later");
+        using var laterScope = CocoarTestConfiguration.Apply(later);
+        builder.Dispose();
+        Assert.Same(later, CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public void CopyOfScope_RestoresOnce()
+    {
+        var outer = Context("outer");
+        using var outerScope = CocoarTestConfiguration.Apply(outer);
+
+        var innerScope = CocoarTestConfiguration.Apply(Context("inner"));
+        var copy = innerScope;
+        copy.Dispose();
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+
+        innerScope.Dispose();
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public void DisposingOuterBeforeInner_OuterIsNoOp_InnerThenRestoresOuter()
+    {
+        var outer = Context("outer");
+        var inner = Context("inner");
+        var outerScope = CocoarTestConfiguration.Apply(outer);
+        var innerScope = CocoarTestConfiguration.Apply(inner);
+
+        outerScope.Dispose();
+        Assert.Same(inner, CocoarTestConfiguration.Current);
+
+        innerScope.Dispose();
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+    }
+
+    [Fact]
+    public void DefaultScope_Dispose_DoesNothing()
+    {
+        var outer = Context("outer");
+        using var outerScope = CocoarTestConfiguration.Apply(outer);
+
+        default(TestConfigurationScope).Dispose();
+
+        Assert.Same(outer, CocoarTestConfiguration.Current);
+    }
+
+    private static TestConfigurationContext Context(string value) =>
+        TestConfigurationContext.Replace(rule => [
+            rule.For<TestConfig>().FromStatic(_ => new TestConfig { Value = value })
+        ]);
 
     private sealed class TestConfig
     {

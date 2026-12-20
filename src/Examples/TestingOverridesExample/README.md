@@ -147,7 +147,7 @@ dotnet test
 3. **No Application Changes** - `Program.cs` doesn't need test-aware code
 4. **Per-Test Isolation** - Each test can set different configuration
 5. **Per-Concern Independence** - Rules mode and secrets setup override independently
-6. **Clean Up** - `using var _` disposes the scope; or call `CocoarTestConfiguration.Clear()`
+6. **Clean Up** - disposing the scope (`using var _`) makes the previous context active again; `CocoarTestConfiguration.Clear()` removes every active context
 
 ## Direct ConfigManager Usage
 
