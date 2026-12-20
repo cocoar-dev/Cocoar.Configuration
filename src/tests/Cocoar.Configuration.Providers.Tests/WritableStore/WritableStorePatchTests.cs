@@ -71,8 +71,11 @@ public sealed class WritableStorePatchTests : IDisposable
             .Set(x => x.Port, 587)
             .Set(x => x.UseSsl, true));
 
+        // The new snapshot is visible to GetConfig before subscribers are notified, so waiting on the
+        // state alone could read the counter in between.
         await ActiveWaitHelpers.WaitUntilAsync(
-            () => manager.GetConfig<SmtpSettings>()!.Port == 587, Timeout, description: "batch applied");
+            () => Volatile.Read(ref emissions) >= baseline + 1 && manager.GetConfig<SmtpSettings>()!.Port == 587,
+            Timeout, description: "batch applied and emitted");
 
         // A 3-property batch must produce exactly one new emission, not three.
         Assert.Equal(baseline + 1, Volatile.Read(ref emissions));

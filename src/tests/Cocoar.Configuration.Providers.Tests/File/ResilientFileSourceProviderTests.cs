@@ -45,7 +45,7 @@ public class ResilientFileSourceProviderTests
         var query = new FileSourceProviderQueryOptions("config.json");
         using var provider = new FileSourceProvider(options);
         
-        var emissions = new List<JsonElement>();
+        var emissions = new EmissionLog();
         var errors = new List<Exception>();
         
         var subscription = provider.ChangesAsBytes(query).Subscribe(
@@ -73,7 +73,6 @@ public class ResilientFileSourceProviderTests
         
         await ActiveWaitHelpers.WaitUntilAsync(
             () => emissions.Count > 0,
-            timeout: TimeSpan.FromSeconds(3),
             description: "detect initial modification");
         var emissionsAfterModify = emissions.Count;
         
@@ -139,7 +138,6 @@ public class ResilientFileSourceProviderTests
         
         await ActiveWaitHelpers.WaitUntilAsync(
             () => emissions.Count > emissionsAfterModify,
-            timeout: TimeSpan.FromSeconds(5),
             description: "post-recovery modification detected");
         
         var finalEmissions = emissions.Count;

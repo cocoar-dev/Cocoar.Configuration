@@ -32,7 +32,7 @@ public class FileProviderStressTests
         // Using declaration ensures provider (file watchers) are disposed before temp file
         using var provider = new FileSourceProvider(options);
         
-        var emissions = new List<JsonElement>();
+        var emissions = new EmissionLog();
         var subscription = provider.ChangesAsBytes(query).Subscribe(e => emissions.Add(e.ToJsonElement()));
         
         try
@@ -47,8 +47,7 @@ public class FileProviderStressTests
             
             // Wait for debouncing to settle and final emission
             await ActiveWaitHelpers.WaitUntilAsync(
-                () => emissions.Count > 0 && emissions[^1].GetProperty("value").GetInt32() == changeCount,
-                timeout: TimeSpan.FromSeconds(3),
+                () => emissions.Count > 0 && emissions.Last.GetProperty("value").GetInt32() == changeCount,
                 description: "rapid file changes debouncing");
             
             _output.WriteLine($"Made {changeCount} rapid changes, received {emissions.Count} emissions");
@@ -58,7 +57,7 @@ public class FileProviderStressTests
             Assert.True(emissions.Count > 0, "Should have received at least one emission");
             
             // Final emission should reflect the last change
-            var finalValue = emissions[^1].GetProperty("value").GetInt32();
+            var finalValue = emissions.Last.GetProperty("value").GetInt32();
             Assert.Equal(changeCount, finalValue);
         }
         finally
@@ -82,7 +81,7 @@ public class FileProviderStressTests
         
         var readErrors = 0;
         var successfulReads = 0;
-        var emissions = new List<JsonElement>();
+        var emissions = new EmissionLog();
         
         var subscription = provider.ChangesAsBytes(query)
             .Subscribe(
@@ -125,7 +124,6 @@ public class FileProviderStressTests
             // Wait for file system events to settle
             await ActiveWaitHelpers.WaitUntilAsync(
                 () => successfulReads > 0,
-                timeout: TimeSpan.FromSeconds(3),
                 description: "concurrent file writes completion");
             
             _output.WriteLine($"Completed {writeCount} writes, {successfulReads} successful reads, {readErrors} read errors, {emissions.Count} emissions");
@@ -156,7 +154,7 @@ public class FileProviderStressTests
         var providerCount = 5;
         var providers = new List<FileSourceProvider>();
         var subscriptions = new List<IDisposable>();
-        var allEmissions = new List<List<JsonElement>>();
+        var allEmissions = new List<EmissionLog>();
         
         try
         {
@@ -165,7 +163,7 @@ public class FileProviderStressTests
                 var provider = new FileSourceProvider(options);
                 providers.Add(provider);
                 
-                var emissions = new List<JsonElement>();
+                var emissions = new EmissionLog();
                 allEmissions.Add(emissions);
                 
                 var subscription = provider.ChangesAsBytes(query).Subscribe(e => emissions.Add(e.ToJsonElement()));
@@ -180,27 +178,24 @@ public class FileProviderStressTests
                 await Task.Delay(50); // Deliberate spacing between writes
             }
             
-            // Wait for all providers to receive emissions
+            // A read can catch the file mid-write and surface as an empty object, so a non-empty log does not
+            // mean a readable emission yet. Waiting for one that carries an iteration holds once it is true.
+            bool HasIteration(JsonElement emission) =>
+                emission.TryGetProperty("iteration", out var iteration) &&
+                iteration.GetInt32() is var value && value > 0 && value <= changes;
+
             await ActiveWaitHelpers.WaitUntilAsync(
-                () => allEmissions.All(e => e.Count > 0),
-                timeout: TimeSpan.FromSeconds(3),
+                () => allEmissions.All(e => e.Snapshot().Any(HasIteration)),
                 description: "concurrent providers receiving file changes");
             
             _output.WriteLine($"Made {changes} changes across {providerCount} concurrent providers");
             
+            // Each provider should receive the changes independently
             for (var i = 0; i < providerCount; i++)
             {
-                var emissions = allEmissions[i];
-                _output.WriteLine($"Provider {i}: {emissions.Count} emissions");
-                Assert.True(emissions.Count > 0, $"Provider {i} should have received emissions");
-                
-                // Each provider should receive the changes independently
-                if (emissions.Count > 0)
-                {
-                    var lastValue = emissions[^1].GetProperty("iteration").GetInt32();
-                    Assert.True(lastValue > 0 && lastValue <= changes, 
-                        $"Provider {i} final value {lastValue} should be within expected range");
-                }
+                var emissions = allEmissions[i].Snapshot();
+                _output.WriteLine($"Provider {i}: {emissions.Length} emissions");
+                Assert.Contains(emissions, HasIteration);
             }
         }
         finally
@@ -223,27 +218,28 @@ public class FileProviderStressTests
         // Dispose provider earlier than file to avoid lingering watchers during delete/recreate cycle
         using var provider = new FileSourceProvider(options);
         
-        var emissions = new List<JsonElement>();
+        var emissions = new EmissionLog();
         var subscription = provider.ChangesAsBytes(query).Subscribe(e => emissions.Add(e.ToJsonElement()));
         
         try
         {
             // Initial modification
             file.WriteJson(new { state = "modified" });
-            await Task.Delay(100); // File system propagation delay
+            await ActiveWaitHelpers.WaitUntilAsync(
+                () => emissions.Snapshot().Any(e => e.TryGetProperty("state", out var state) &&
+                                                    state.GetString() == "modified"),
+                description: "file modification detection");
             
             // Delete the file
             file.Delete();
-            await Task.Delay(100); // File system propagation delay
             
             // Recreate with different content
             file.WriteJson(new { state = "recreated", newField = "added" });
             
             // Wait for recreation to be detected
             await ActiveWaitHelpers.WaitUntilAsync(
-                () => emissions.Any(e => e.TryGetProperty("state", out var state) && 
-                                        state.GetString() == "recreated"),
-                timeout: TimeSpan.FromSeconds(2),
+                () => emissions.Snapshot().Any(e => e.TryGetProperty("state", out var state) && 
+                                                   state.GetString() == "recreated"),
                 description: "file recreation detection");
             
             _output.WriteLine($"File recreation cycle completed, received {emissions.Count} emissions");
@@ -251,7 +247,7 @@ public class FileProviderStressTests
             Assert.True(emissions.Count >= 2, "Should detect both modification and recreation");
             
             // Find the last emission that contains the "state" property (skip any empty/deletion emissions)
-            var finalEmission = emissions.LastOrDefault(e => e.TryGetProperty("state", out _));
+            var finalEmission = emissions.Snapshot().LastOrDefault(e => e.TryGetProperty("state", out _));
             Assert.NotEqual(default, finalEmission);
             Assert.Equal("recreated", finalEmission.GetProperty("state").GetString());
             Assert.True(finalEmission.TryGetProperty("newField", out _), "Should contain new field after recreation");
