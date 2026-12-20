@@ -102,7 +102,7 @@ public class FileProviderDirectoryTests
 
         // If we get here, the provider was created somehow
         var query = new FileSourceProviderQueryOptions("config.json");
-        var emissions = new List<JsonElement>();
+        var emissions = new EmissionLog();
         var changeStreamException = await Record.ExceptionAsync(() =>
         {
             var subscription = provider!.ChangesAsBytes(query).Subscribe(

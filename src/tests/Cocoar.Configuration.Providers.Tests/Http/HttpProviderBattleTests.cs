@@ -158,7 +158,7 @@ public class HttpProviderBattleTests : IDisposable
         var query = new HttpProviderQueryOptions("https://example.com/api/config");
 
 
-        var emissions = new List<JsonElement>();
+        var emissions = new EmissionLog();
         using var subscription = provider.ChangesAsBytes(query)
             .Subscribe(element => emissions.Add(element.ToJsonElement()));
 
@@ -167,7 +167,7 @@ public class HttpProviderBattleTests : IDisposable
         await Task.Delay(500);
 
 
-        Assert.Empty(emissions);
+        Assert.Empty(emissions.Snapshot());
     }
 
     [Fact]
@@ -212,20 +212,20 @@ public class HttpProviderBattleTests : IDisposable
         var query = new HttpProviderQueryOptions("https://example.com/api/config");
 
 
-        var emissions = new List<JsonElement>();
+        var emissions = new EmissionLog();
         using var subscription = provider.ChangesAsBytes(query)
             .Subscribe(element => emissions.Add(element.ToJsonElement()));
 
     await ActiveWaitHelpers.WaitUntilAsync(
-        () => emissions.Any(e => e.GetProperty("Value").GetInt32() == 1) &&
-              emissions.Any(e => e.GetProperty("Value").GetInt32() == 2),
+        () => emissions.Snapshot().Any(e => e.GetProperty("Value").GetInt32() == 1) &&
+              emissions.Snapshot().Any(e => e.GetProperty("Value").GetInt32() == 2),
         timeout: TimeSpan.FromSeconds(3),
         description: "emissions to contain both 1 and 2");
 
     // should emit on each successful poll (we don't assert exact count due to timing)
     Assert.True(emissions.Count >= 2);
-    Assert.Contains(emissions, e => e.GetProperty("Value").GetInt32() == 1);
-    Assert.Contains(emissions, e => e.GetProperty("Value").GetInt32() == 2);
+    Assert.Contains(emissions.Snapshot(), e => e.GetProperty("Value").GetInt32() == 1);
+    Assert.Contains(emissions.Snapshot(), e => e.GetProperty("Value").GetInt32() == 2);
     }
 
     [Fact]

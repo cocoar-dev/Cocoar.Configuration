@@ -197,7 +197,7 @@ public class FileProviderEdgeCaseTests
         var query = new FileSourceProviderQueryOptions("comments.json");
         var provider = new FileSourceProvider(options);
 
-        var emissions = new List<JsonElement>();
+        var emissions = new EmissionLog();
         var subscription = provider.ChangesAsBytes(query).Subscribe(e => emissions.Add(e.ToJsonElement()));
 
         try
@@ -217,14 +217,13 @@ public class FileProviderEdgeCaseTests
             file.WriteContent(jsonWithComments);
             await ActiveWaitHelpers.WaitUntilAsync(
                 () => emissions.Count > 0,
-                timeout: TimeSpan.FromSeconds(3),
                 description: "emission after invalid JSON write");
 
             _output.WriteLine($"Received {emissions.Count} emissions for JSON with comments");
 
             // Should receive one emission (empty object due to JSON parse error)
             Assert.True(emissions.Count > 0, "Should receive at least one emission for file change");
-            var emission = emissions[^1]; // Get last emission
+            var emission = emissions.Last;
             Assert.Equal(JsonValueKind.Object, emission.ValueKind);
             
             // Should be empty object due to malformed JSON error handling
@@ -249,7 +248,7 @@ public class FileProviderEdgeCaseTests
         var query = new FileSourceProviderQueryOptions("dir-test.json");
         var provider = new FileSourceProvider(options);
 
-        var emissions = new List<JsonElement>();
+        var emissions = new EmissionLog();
         var subscription = provider.ChangesAsBytes(query).Subscribe(
             onNext: e => emissions.Add(e.ToJsonElement()),
             onError: ex => _output.WriteLine($"Change stream error: {ex.GetType().Name}: {ex.Message}"),
@@ -261,7 +260,6 @@ public class FileProviderEdgeCaseTests
             file.WriteJson(new { before = "deletion", step = 1 });
             await ActiveWaitHelpers.WaitUntilAsync(
                 () => emissions.Count > 0,
-                timeout: TimeSpan.FromSeconds(3),
                 description: "initial file change emission");
 
             _output.WriteLine($"Before directory deletion: {emissions.Count} emissions");
